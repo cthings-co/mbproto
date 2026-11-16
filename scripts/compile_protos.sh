@@ -1,26 +1,20 @@
 #!/bin/bash
+set -euo pipefail
 
-# Run from root directory
+# Run from the repository root using the pinned grpcio-tools environment.
+python -m grpc_tools.protoc -I=wmb-proto --python_out=mbproto \
+    wmb-proto/mb_protocol.proto \
+    wmb-proto/mb_protocol_answers.proto \
+    wmb-proto/mb_protocol_commands.proto \
+    wmb-proto/mb_protocol_enums.proto
 
-# Set directories
-PROTO_DIR="wmb-proto"
-
-# Compile proto files
-mkdir -p generated
-protoc -I="$PROTO_DIR" --python_out=generated \
-    "$PROTO_DIR/mb_protocol.proto" \
-    "$PROTO_DIR/mb_protocol_answers.proto" \
-    "$PROTO_DIR/mb_protocol_commands.proto" \
-    "$PROTO_DIR/mb_protocol_enums.proto"
-
-find generated -type f -exec sed -i 's/import mb_protocol_enums_pb2/import mbproto.mb_protocol_enums_pb2/g' {} + >/dev/null
-find generated -type f -exec sed -i 's/import mb_protocol_commands_pb2/import mbproto.mb_protocol_commands_pb2/g' {} + >/dev/null
-find generated -type f -exec sed -i 's/import mb_protocol_answers_pb2/import mbproto.mb_protocol_answers_pb2/g' {} + >/dev/null
-
-# Check for errors
-if [[ $? -eq 0 ]]; then
-    echo "Protocol buffers compiled successfully"
-else
-    echo "Error compiling protocol buffers"
-    echo "Error code: $?"
-fi
+# protoc emits sibling imports; these files live inside the mbproto package.
+python - <<'PY'
+from pathlib import Path
+for path in Path('mbproto').glob('*_pb2.py'):
+    text = path.read_text()
+    for module in ('enums', 'commands', 'answers'):
+        name = f'mb_protocol_{module}_pb2'
+        text = text.replace(f'import {name}', f'import mbproto.{name}')
+    path.write_text(text)
+PY

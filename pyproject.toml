@@ -1,6 +1,6 @@
 [project]
 name = "mbproto"
-version = "1.0.2"
+version = "2.0.0"
 description = "mbprotocol"
 authors = [
     {name="Jan Kowalewski", email="<jkowalewski@cthings.co>"},
@@ -22,3 +22,6 @@ dependencies = [
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
 build-backend = "poetry.core.masonry.api"
+
+[tool.poetry.group.dev.dependencies]
+grpcio-tools = "1.73.1"

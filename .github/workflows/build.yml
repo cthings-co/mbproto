@@ -13,8 +13,6 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    env:
-      PROTOC_VERSION: 3.21.12-8.2ubuntu0.2
     name: Build
 
     steps:
@@ -28,10 +26,10 @@ jobs:
         with:
             python-version: '3.12'
 
-      - name: Install protobuf compiler and pipx
+      - name: Install pipx
         run: |
           sudo apt-get update
-          sudo apt-get install -y protobuf-compiler=$PROTOC_VERSION pipx
+          sudo apt-get install -y pipx
 
       - name: Install Poetry and Twine
         run:  |
@@ -45,8 +43,11 @@ jobs:
 
       - name: Build Protobufs
         run: |
-          ./scripts/compile_protos.sh
-          cp generated/* mbproto/
+          poetry run ./scripts/compile_protos.sh
+          git diff --exit-code -- 'mbproto/*_pb2.py'
+
+      - name: Test protocol compatibility
+        run: poetry run python -m unittest discover -s tests -v
 
       - name: Build with Poetry
         run: poetry build

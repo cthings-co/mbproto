@@ -17,16 +17,18 @@ logging.basicConfig(level=logging.INFO)
 class MBProto():
     # Protocol constants
     PROTOCOL_HEADER = 0x47
-    PROTOCOL_VERSION = 0x01
+    PROTOCOL_VERSION = 0x02
 
-    def __init__(self):
-        pass
+    def __init__(self, protocol_version=PROTOCOL_VERSION):
+        if protocol_version not in (1, 2):
+            raise ValueError("Supported protocol versions are 1 and 2")
+        self.protocol_version = protocol_version
 
     def _create_message(self):
         """Creates a base message with common fields"""
         message = mb_protocol.MbMessage()
         message.header = self.PROTOCOL_HEADER
-        message.version = self.PROTOCOL_VERSION
+        message.version = self.protocol_version
         return message
     
     def _add_crc(self, data: bytes) -> bytes:
@@ -48,6 +50,19 @@ class MBProto():
         
         return self._add_crc(message.SerializeToString())
     
+    def create_network_reset(self) -> bytes:
+        """Protocol v2: clear radio provisioning and re-enable Open Join.
+
+        Application/Modbus settings are retained. An ACK accepts the request;
+        the device subsequently leaves its network and must be recommissioned.
+        """
+        if self.protocol_version < 2:
+            raise ValueError("Network reset requires protocol version 2")
+        message = self._create_message()
+        message.cmd = mb_protocol.Cmd.CMD_NETWORK_RESET
+        message.payload.payload_cmd_frame.empty_frame.CopyFrom(mb_commands.EmptyFrame())
+        return self._add_crc(message.SerializeToString())
+
     def create_diagnostics(self) -> bytes:
         """Creates diagnostics request command"""
         message = self._create_message()
