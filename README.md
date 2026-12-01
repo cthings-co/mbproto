@@ -23,6 +23,13 @@ completed. The device leaves its old network; commission it again and use its
 new node address. A lost ACK does not prove the reset did not happen.
 
 Commands 1–7 retain their payloads and can be encoded with either version.
+
+For a one-shot exchange on v3 firmware, use `MBProto(protocol_version=3)`.
+Call `request_id = codec.new_request_id()` for each exchange and pass it to
+`codec.create_modbus_oneshot(frame, request_id=request_id)`. Require the
+same ID on data, exceptions and NACKs. Omitting the argument generates an ID
+which can be read from the encoded request.
+
 `create_network_reset()` rejects version 1. See
 [the schema protocol description](wmb-proto/PROTOCOL.md) for the wire contract.
 

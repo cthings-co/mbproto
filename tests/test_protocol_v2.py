@@ -46,6 +46,29 @@ class ProtocolVersionTests(unittest.TestCase):
     def test_new_command_id_is_additive(self):
         self.assertEqual(protocol.CMD_MODBUS_PERIODICAL, 7)
         self.assertEqual(protocol.CMD_NETWORK_RESET, 8)
-        for version in (0, 3, None):
+        for version in (0, 4, None):
             with self.assertRaises(ValueError):
                 MBProto(protocol_version=version)
+
+    def test_one_shot_request_ids(self):
+        codec = MBProto(protocol_version=3)
+        codec.target_port = 1
+        frame = bytes.fromhex("010300000001840a")
+        for value in (1, (1 << 64) - 1, None):
+            encoded = codec.create_modbus_oneshot(frame, request_id=value)
+            valid, _, message = codec.decode_response(encoded)
+            self.assertTrue(valid)
+            self.assertEqual(message.version, 3)
+            self.assertGreater(message.request_id, 0)
+            if value is not None:
+                self.assertEqual(message.request_id, value)
+            self.assertEqual(message.payload.payload_cmd_frame.modbus_one_shot_frame.modbus_frame, frame)
+        for value in (0, -1, 1 << 64, True, 1.5):
+            with self.assertRaises(ValueError):
+                codec.create_modbus_oneshot(frame, request_id=value)
+        for v in (1, 2):
+            legacy = MBProto(protocol_version=v)
+            legacy.target_port = 1
+            with self.assertRaises(ValueError):
+                legacy.create_modbus_oneshot(frame, request_id=1)
+            self.assertEqual(legacy.decode_response(legacy.create_modbus_oneshot(frame))[2].request_id, 0)

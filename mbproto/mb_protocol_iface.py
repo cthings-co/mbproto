@@ -1,5 +1,6 @@
 import logging
 import json
+import secrets
 import mbproto.mb_protocol_pb2 as mb_protocol
 import mbproto.mb_protocol_commands_pb2 as mb_commands
 import mbproto.mb_protocol_enums_pb2 as mb_enums
@@ -18,10 +19,11 @@ class MBProto():
     # Protocol constants
     PROTOCOL_HEADER = 0x47
     PROTOCOL_VERSION = 0x02
+    MAX_PROTOCOL_VERSION = 3
 
     def __init__(self, protocol_version=PROTOCOL_VERSION):
-        if protocol_version not in (1, 2):
-            raise ValueError("Supported protocol versions are 1 and 2")
+        if protocol_version not in (1, 2, 3):
+            raise ValueError("Supported protocol versions are 1, 2 and 3")
         self.protocol_version = protocol_version
 
     def _create_message(self):
@@ -136,14 +138,27 @@ class MBProto():
         # Step 5: Serialize and add CRC
         return self._add_crc(message.SerializeToString())
     
-    def create_modbus_oneshot(self, modbus_frame: bytes) -> bytes:
-        """Creates Modbus one-shot command"""
+    @staticmethod
+    def new_request_id() -> int:
+        """Allocate a nonzero wire ID independently of other controller processes."""
+        return secrets.randbelow((1 << 64) - 1) + 1
+
+    def create_modbus_oneshot(self, modbus_frame: bytes, *, request_id: Optional[int] = None) -> bytes:
+        """Encode a one-shot request. V3 allocates an ID if the caller omits it."""
         if len(modbus_frame) > 256:
             raise ValueError("Modbus frame exceeds maximum size of 256 bytes")
         
         # Step 1: Create the base message
         message = self._create_message()
         message.cmd = mb_protocol.Cmd.CMD_MODBUS_ONE_SHOT
+        if self.protocol_version == 3:
+            if request_id is None:
+                request_id = self.new_request_id()
+            if type(request_id) is not int or not 1 <= request_id < 1 << 64:
+                raise ValueError("request_id must be a nonzero unsigned 64-bit integer")
+            message.request_id = request_id
+        elif request_id is not None:
+            raise ValueError("request_id requires protocol version 3")
         
         # Step 2: Create the modbus one-shot frame
         oneshot_frame = mb_commands.ModbusOneShotFrame()
