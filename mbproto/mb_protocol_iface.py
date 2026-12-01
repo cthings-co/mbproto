@@ -270,28 +270,23 @@ class MBProto():
             return
         json_str = MessageToJson(msg, always_print_fields_with_no_presence=True, preserving_proto_field_name=True)
         _dict = json.loads(json_str)
-        if (msg.cmd == mb_protocol.Cmd.CMD_MODBUS_ONE_SHOT or msg.cmd == mb_protocol.Cmd.CMD_MODBUS_PERIODICAL):
-            if (msg.payload.payload_answer_frame.ack_frame.acknowladge == 0):
-                # Swap ASCII to binary
-                data = msg.payload.payload_answer_frame.modbus_response_frame.modbus_frame
-                if decode_modbus_frame:
-                    try:
-                        modbus_frame = self.decode_modbus_frame(data)
-                    except Exception as e:
-                        logging.error("Faild to decode Modbus Frame")
-                        hex_list = [f"0x{byte:02x}" for byte in data]
-                        _dict['payload']['payload_answer_frame']['modbus_response_frame']['modbus_frame'] = hex_list
-                    else:
-                        _dict['payload']['payload_answer_frame']['modbus_response_frame']['modbus_frame'] = modbus_frame
-                else:
-                    hex_list = [f"0x{byte:02x}" for byte in data]
-                    _dict['payload']['payload_answer_frame']['modbus_response_frame']['modbus_frame'] = hex_list
-
-        if (msg.cmd == mb_protocol.Cmd.CMD_DIAGNOSTICS):
-            decoded_cfgs = list()
-            for idx, cfg in enumerate(_dict['payload']['payload_answer_frame']['diagnostics_ans_frame']['modbus_configurations']):
-                cfg = self.decode_modbus_p_config(cfg['configuration'])
-                cfg['id'] = idx + 1
+        answer = msg.payload.payload_answer_frame
+        kind = answer.WhichOneof("answer_frame")
+        if (kind == "modbus_response_frame" and
+                msg.cmd in (mb_protocol.Cmd.CMD_MODBUS_ONE_SHOT, mb_protocol.Cmd.CMD_MODBUS_PERIODICAL)):
+            data = answer.modbus_response_frame.modbus_frame
+            rendered = [f"0x{byte:02x}" for byte in data]
+            if decode_modbus_frame:
+                try:
+                    rendered = self.decode_modbus_frame(data)
+                except Exception:
+                    logging.error("Failed to decode Modbus frame")
+            _dict['payload']['payload_answer_frame']['modbus_response_frame']['modbus_frame'] = rendered
+        elif kind == "diagnostics_ans_frame" and msg.cmd == mb_protocol.Cmd.CMD_DIAGNOSTICS:
+            decoded_cfgs = []
+            for idx, item in enumerate(answer.diagnostics_ans_frame.modbus_configurations, start=1):
+                cfg = self.decode_modbus_p_config(item.configuration)
+                cfg['id'] = idx
                 decoded_cfgs.append(cfg)
             _dict['payload']['payload_answer_frame']['diagnostics_ans_frame']['modbus_configurations'] = decoded_cfgs
         logging.info(json.dumps(_dict, indent=2))

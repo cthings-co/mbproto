@@ -1,6 +1,7 @@
+import json
 import unittest
 from mbproto.mb_protocol_iface import MBProto
-from mbproto import mb_protocol_pb2 as protocol
+from mbproto import mb_protocol_answers_pb2 as answers, mb_protocol_pb2 as protocol
 from crccheck.crc import Crc16Dds110
 
 
@@ -24,6 +25,23 @@ class ProtocolVersionTests(unittest.TestCase):
             self.assertEqual(message.version, 1)
         with self.assertRaises(ValueError):
             codec.create_network_reset()
+
+    def test_prints_received_frame_type_for_commands_and_replies(self):
+        for version in (1, 2):
+            codec = MBProto(protocol_version=version)
+            with self.assertLogs(level="INFO") as logs:
+                codec.print_decoded_msg(codec.create_diagnostics())
+            self.assertIn('payload_cmd_frame', json.loads(logs.records[-1].msg)['payload'])
+            for cmd in (protocol.CMD_DIAGNOSTICS, protocol.CMD_MODBUS_ONE_SHOT,
+                        protocol.CMD_MODBUS_PERIODICAL):
+                for ack in (answers.ACKNOWLADGE_ACK, answers.ACKNOWLADGE_NACK):
+                    with self.subTest(version=version, cmd=cmd, ack=ack):
+                        msg = protocol.MbMessage(header=0x47, version=version, cmd=cmd)
+                        msg.payload.payload_answer_frame.ack_frame.acknowladge = ack
+                        with self.assertLogs(level="INFO") as logs:
+                            codec.print_decoded_msg(codec._add_crc(msg.SerializeToString()))
+                        payload = json.loads(logs.records[-1].msg)['payload']['payload_answer_frame']
+                        self.assertEqual(list(payload), ['ack_frame'])
 
     def test_new_command_id_is_additive(self):
         self.assertEqual(protocol.CMD_MODBUS_PERIODICAL, 7)
