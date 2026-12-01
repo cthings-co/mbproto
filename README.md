@@ -39,3 +39,7 @@ git submodule update --init wmb-proto
 python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
+
+Alternatively, `poetry install` generates the bindings when it installs the
+project. After editing a schema, run `poetry run ./scripts/compile_protos.sh`
+and `poetry run python -m unittest discover -s tests -v`.

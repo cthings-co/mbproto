@@ -1,4 +1,4 @@
 #!/bin/bash
 set -euo pipefail
 
-exec python "$(dirname "$0")/mbproto_build.py"
+exec python "$(dirname "$0")/generate_bindings.py"

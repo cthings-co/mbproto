@@ -1,48 +1,14 @@
-"""Generate Python bindings for the Poetry wheel and editable build hooks."""
+"""Build a regular wheel in a writable copy of the source distribution inputs."""
 from pathlib import Path
-import re
-import subprocess
-import sys
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 
+from poetry.core.factory import Factory
 from poetry.core.masonry import api as poetry
-from poetry.core.masonry.api import (
-    prepare_metadata_for_build_editable,
-    prepare_metadata_for_build_wheel,
-)
+from poetry.core.masonry.builders.sdist import SdistBuilder
+from poetry.core.masonry.builders.wheel import WheelBuilder
 
-ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_DIR = ROOT / "wmb-proto"
-SCHEMAS = ("mb_protocol.proto", "mb_protocol_answers.proto",
-           "mb_protocol_commands.proto", "mb_protocol_enums.proto")
-
-
-def check_schemas():
-    for name in SCHEMAS:
-        if not (SCHEMA_DIR / name).is_file():
-            raise FileNotFoundError(
-                f"Missing wmb-proto/{name}. In a Git checkout, run "
-                "'git submodule update --init wmb-proto'."
-            )
-
-
-def generate_bindings():
-    check_schemas()
-    # Finish generating all modules before replacing any editable-install files.
-    with TemporaryDirectory(dir=ROOT) as staging:
-        subprocess.run(
-            [sys.executable, "-m", "grpc_tools.protoc", f"-I{SCHEMA_DIR}",
-             f"--python_out={staging}", *(str(SCHEMA_DIR / name) for name in SCHEMAS)],
-            check=True,
-        )
-        for name in SCHEMAS:
-            module = Path(staging) / (Path(name).stem + "_pb2.py")
-            # The schemas use flat imports, but Python installs the modules in mbproto.
-            source = re.sub(r"^import (mb_protocol\w*_pb2) as ", r"import mbproto.\1 as ",
-                            module.read_text(encoding="utf-8"), flags=re.MULTILINE)
-            module.write_text(source, encoding="utf-8", newline="\n")
-        for module in Path(staging).glob("*_pb2.py"):
-            module.replace(ROOT / "mbproto" / module.name)
+from generate_bindings import ROOT, check_schemas, generate_bindings
 
 
 def build_sdist(sdist_directory, config_settings=None):
@@ -50,15 +16,39 @@ def build_sdist(sdist_directory, config_settings=None):
     return poetry.build_sdist(sdist_directory, config_settings)
 
 
-def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
-    generate_bindings()
-    return poetry.build_wheel(wheel_directory, config_settings, metadata_directory)
+def _wheel_builder(root, config_settings, metadata_directory=None, *, editable=False):
+    project = Factory().create_poetry(root, with_groups=False)
+    # Poetry treats a build script as a native extension. This backend generates
+    # only Python source and runs the script's generator itself.
+    project.package.build_config = {}
+    return WheelBuilder(project, editable=editable, config_settings=config_settings,
+                        metadata_directory=Path(metadata_directory) if metadata_directory else None)
+
+
+def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
+    return _wheel_builder(ROOT, config_settings).prepare_metadata(Path(metadata_directory)).name
+
+
+prepare_metadata_for_build_editable = prepare_metadata_for_build_wheel
 
 
 def build_editable(wheel_directory, config_settings=None, metadata_directory=None):
-    generate_bindings()
-    return poetry.build_editable(wheel_directory, config_settings, metadata_directory)
+    generate_bindings(ROOT / "mbproto")
+    builder = _wheel_builder(ROOT, config_settings, metadata_directory, editable=True)
+    return builder.build(Path(wheel_directory)).name
 
 
-if __name__ == "__main__":
-    generate_bindings()
+def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+    check_schemas()
+    project = Factory().create_poetry(ROOT, with_groups=False)
+    sources = SdistBuilder(project, config_settings=config_settings)
+    with TemporaryDirectory() as temporary:
+        stage = Path(temporary)
+        for source in sources.find_files_to_add(exclude_build=False):
+            target = stage / source.relative_to_source_root()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            copyfile(source.path, target)
+
+        generate_bindings(stage / "mbproto")
+        builder = _wheel_builder(stage, config_settings, metadata_directory)
+        return builder.build(Path(wheel_directory)).name

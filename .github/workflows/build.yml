@@ -43,6 +43,34 @@ jobs:
           python -m pip install dist/*.whl
           python -I -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
 
+      - name: Check direct wheel from a read-only source tree
+        run: |
+          source_dir=$(mktemp -d)
+          trap 'chmod -R u+w "$source_dir"; rm -rf "$source_dir"' EXIT
+          tar -xf dist/*.tar.gz -C "$source_dir" --strip-components=1
+          touch "$source_dir/mbproto/retired_pb2.py"
+          chmod -R a-w "$source_dir"
+          python -m build --wheel --outdir "$RUNNER_TEMP/direct-wheel" "$source_dir"
+          python - "$RUNNER_TEMP/direct-wheel"/*.whl dist/*.whl <<'PYTHON'
+          import sys
+          from zipfile import ZipFile
+
+          def bindings(path):
+              with ZipFile(path) as wheel:
+                  return {name: wheel.read(name) for name in wheel.namelist() if name.endswith("_pb2.py")}
+
+          assert all(path.endswith("-py3-none-any.whl") for path in sys.argv[1:])
+          direct, release = map(bindings, sys.argv[1:])
+          assert direct == release and len(direct) == 4, (list(direct), list(release))
+          PYTHON
+
+      - name: Test Poetry development installation and regeneration
+        run: |
+          pipx install --force 'poetry>=2.2,<3'
+          poetry install --no-interaction
+          poetry run python -I -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
+          poetry run ./scripts/compile_protos.sh
+
       - name: Test installation from the Git revision
         run: |
           python -m pip install --no-cache-dir --no-deps --force-reinstall "git+file://${GITHUB_WORKSPACE}@${GITHUB_SHA}"
