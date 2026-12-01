@@ -26,31 +26,27 @@ jobs:
         with:
             python-version: '3.12'
 
-      - name: Install pipx
+      - name: Install packaging tools
+        run: python -m pip install build twine
+
+      - name: Build source distribution and wheel
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pipx
+          if [ -n "$(git ls-files -- 'mbproto/*_pb2.py')" ]; then
+            echo "Generated protobuf modules must be built from wmb-proto." >&2
+            exit 1
+          fi
+          python -m build
+          python -m twine check dist/*
 
-      - name: Install Poetry and Twine
-        run:  |
-          pipx install poetry twine
-
-      - name: Configure Poetry
-        run: poetry config virtualenvs.create true
-
-      - name: Install dependencies
-        run: poetry install --no-root --no-interaction --sync
-
-      - name: Build Protobufs
+      - name: Test the wheel built from the source distribution
         run: |
-          poetry run ./scripts/compile_protos.sh
-          git diff --exit-code -- 'mbproto/*_pb2.py'
+          python -m pip install dist/*.whl
+          python -I -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
 
-      - name: Test protocol compatibility
-        run: poetry run python -m unittest discover -s tests -v
-
-      - name: Build with Poetry
-        run: poetry build
+      - name: Test installation from the Git revision
+        run: |
+          python -m pip install --no-cache-dir --no-deps --force-reinstall "git+file://${GITHUB_WORKSPACE}@${GITHUB_SHA}"
+          python -I -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v5
@@ -89,9 +85,9 @@ jobs:
       - name: Publish to PyPI
         if: env.IS_VERSION == 'true'
         run: |
-          poetry run twine upload -u __token__ -p ${{ secrets.PYPI_PROD }} dist/*
+          python -m twine upload -u __token__ -p ${{ secrets.PYPI_PROD }} dist/*
 
       - name: Publish to test PyPI
         if: env.IS_VERSION == 'false'
         run: |
-          poetry run twine upload -u __token__ -p ${{ secrets.PYPI_DEV }} --repository testpypi dist/*
+          python -m twine upload -u __token__ -p ${{ secrets.PYPI_DEV }} --repository testpypi dist/*

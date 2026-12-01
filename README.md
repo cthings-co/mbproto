@@ -26,13 +26,16 @@ Commands 1–7 retain their payloads and can be encoded with either version.
 `create_network_reset()` rejects version 1. See
 [the schema protocol description](wmb-proto/PROTOCOL.md) for the wire contract.
 
-Generated Python schemas are included so source/VCS installs work without
-running a compiler. The `wmb-proto` submodule is the source of truth. Regenerate
-with the pinned generator and run the tests before committing:
+The package build generates the four Python bindings from the pinned
+`wmb-proto` schemas. Wheels contain the bindings and can be installed without
+a compiler. Source distributions contain the schemas and build hook, so they
+can be built without Git. Pip initializes the submodule for Git URL installs.
+
+For development in a local checkout, initialize the schemas and install in
+editable mode. Repeat the install after changing the schemas.
 
 ```sh
-git submodule update --init
-poetry install
-poetry run ./scripts/compile_protos.sh
-poetry run python -m unittest discover -s tests -v
+git submodule update --init wmb-proto
+python -m pip install -e .
+python -m unittest discover -s tests -v
 ```

@@ -19,9 +19,17 @@ dependencies = [
     "protobuf (>=6.31.1)"
 ]
 
-[build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
-build-backend = "poetry.core.masonry.api"
+[tool.poetry]
+exclude = ["mbproto/*_pb2.py"]
+include = [
+    { path = "mbproto/*_pb2.py", format = "wheel" },
+    { path = "scripts/mbproto_build.py", format = "sdist" },
+    { path = "wmb-proto/*.proto", format = "sdist" },
+    { path = "wmb-proto/LICENSE", format = "sdist" },
+    { path = "wmb-proto/PROTOCOL.md", format = "sdist" },
+]
 
-[tool.poetry.group.dev.dependencies]
-grpcio-tools = "1.73.1"
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0", "grpcio-tools==1.73.1"]
+build-backend = "mbproto_build"
+backend-path = ["scripts"]
