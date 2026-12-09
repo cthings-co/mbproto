@@ -164,6 +164,7 @@ cython_debug/
 access_token.secret
 
 # Protocol Buffers Generated Files
+/mbproto/*_pb2.py
 generated
 
 # Bin/Hexes etc
