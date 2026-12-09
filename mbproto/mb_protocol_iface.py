@@ -1,5 +1,6 @@
 import logging
 import json
+import secrets
 import mbproto.mb_protocol_pb2 as mb_protocol
 import mbproto.mb_protocol_commands_pb2 as mb_commands
 import mbproto.mb_protocol_enums_pb2 as mb_enums
@@ -18,15 +19,18 @@ class MBProto():
     # Protocol constants
     PROTOCOL_HEADER = 0x47
     PROTOCOL_VERSION = 0x01
+    MAX_PROTOCOL_VERSION = 3
 
-    def __init__(self):
-        pass
+    def __init__(self, protocol_version=PROTOCOL_VERSION):
+        if protocol_version not in (1, 2, 3):
+            raise ValueError("Supported protocol versions are 1, 2 and 3")
+        self.protocol_version = protocol_version
 
     def _create_message(self):
         """Creates a base message with common fields"""
         message = mb_protocol.MbMessage()
         message.header = self.PROTOCOL_HEADER
-        message.version = self.PROTOCOL_VERSION
+        message.version = self.protocol_version
         return message
     
     def _add_crc(self, data: bytes) -> bytes:
@@ -48,6 +52,19 @@ class MBProto():
         
         return self._add_crc(message.SerializeToString())
     
+    def create_network_reset(self) -> bytes:
+        """Protocol v2: clear radio provisioning and re-enable Open Join.
+
+        Application/Modbus settings are retained. An ACK accepts the request;
+        the device subsequently leaves its network and must be recommissioned.
+        """
+        if self.protocol_version < 2:
+            raise ValueError("Network reset requires protocol version 2")
+        message = self._create_message()
+        message.cmd = mb_protocol.Cmd.CMD_NETWORK_RESET
+        message.payload.payload_cmd_frame.empty_frame.CopyFrom(mb_commands.EmptyFrame())
+        return self._add_crc(message.SerializeToString())
+
     def create_diagnostics(self) -> bytes:
         """Creates diagnostics request command"""
         message = self._create_message()
@@ -121,14 +138,27 @@ class MBProto():
         # Step 5: Serialize and add CRC
         return self._add_crc(message.SerializeToString())
     
-    def create_modbus_oneshot(self, modbus_frame: bytes) -> bytes:
-        """Creates Modbus one-shot command"""
+    @staticmethod
+    def new_request_id() -> int:
+        """Allocate a nonzero wire ID independently of other controller processes."""
+        return secrets.randbelow((1 << 64) - 1) + 1
+
+    def create_modbus_oneshot(self, modbus_frame: bytes, *, request_id: Optional[int] = None) -> bytes:
+        """Encode a one-shot request. V3 allocates an ID if the caller omits it."""
         if len(modbus_frame) > 256:
             raise ValueError("Modbus frame exceeds maximum size of 256 bytes")
         
         # Step 1: Create the base message
         message = self._create_message()
         message.cmd = mb_protocol.Cmd.CMD_MODBUS_ONE_SHOT
+        if self.protocol_version == 3:
+            if request_id is None:
+                request_id = self.new_request_id()
+            if type(request_id) is not int or not 1 <= request_id < 1 << 64:
+                raise ValueError("request_id must be a nonzero unsigned 64-bit integer")
+            message.request_id = request_id
+        elif request_id is not None:
+            raise ValueError("request_id requires protocol version 3")
         
         # Step 2: Create the modbus one-shot frame
         oneshot_frame = mb_commands.ModbusOneShotFrame()
@@ -255,28 +285,23 @@ class MBProto():
             return
         json_str = MessageToJson(msg, always_print_fields_with_no_presence=True, preserving_proto_field_name=True)
         _dict = json.loads(json_str)
-        if (msg.cmd == mb_protocol.Cmd.CMD_MODBUS_ONE_SHOT or msg.cmd == mb_protocol.Cmd.CMD_MODBUS_PERIODICAL):
-            if (msg.payload.payload_answer_frame.ack_frame.acknowladge == 0):
-                # Swap ASCII to binary
-                data = msg.payload.payload_answer_frame.modbus_response_frame.modbus_frame
-                if decode_modbus_frame:
-                    try:
-                        modbus_frame = self.decode_modbus_frame(data)
-                    except Exception as e:
-                        logging.error("Faild to decode Modbus Frame")
-                        hex_list = [f"0x{byte:02x}" for byte in data]
-                        _dict['payload']['payload_answer_frame']['modbus_response_frame']['modbus_frame'] = hex_list
-                    else:
-                        _dict['payload']['payload_answer_frame']['modbus_response_frame']['modbus_frame'] = modbus_frame
-                else:
-                    hex_list = [f"0x{byte:02x}" for byte in data]
-                    _dict['payload']['payload_answer_frame']['modbus_response_frame']['modbus_frame'] = hex_list
-
-        if (msg.cmd == mb_protocol.Cmd.CMD_DIAGNOSTICS):
-            decoded_cfgs = list()
-            for idx, cfg in enumerate(_dict['payload']['payload_answer_frame']['diagnostics_ans_frame']['modbus_configurations']):
-                cfg = self.decode_modbus_p_config(cfg['configuration'])
-                cfg['id'] = idx + 1
+        answer = msg.payload.payload_answer_frame
+        kind = answer.WhichOneof("answer_frame")
+        if (kind == "modbus_response_frame" and
+                msg.cmd in (mb_protocol.Cmd.CMD_MODBUS_ONE_SHOT, mb_protocol.Cmd.CMD_MODBUS_PERIODICAL)):
+            data = answer.modbus_response_frame.modbus_frame
+            rendered = [f"0x{byte:02x}" for byte in data]
+            if decode_modbus_frame:
+                try:
+                    rendered = self.decode_modbus_frame(data)
+                except Exception:
+                    logging.error("Failed to decode Modbus frame")
+            _dict['payload']['payload_answer_frame']['modbus_response_frame']['modbus_frame'] = rendered
+        elif kind == "diagnostics_ans_frame" and msg.cmd == mb_protocol.Cmd.CMD_DIAGNOSTICS:
+            decoded_cfgs = []
+            for idx, item in enumerate(answer.diagnostics_ans_frame.modbus_configurations, start=1):
+                cfg = self.decode_modbus_p_config(item.configuration)
+                cfg['id'] = idx
                 decoded_cfgs.append(cfg)
             _dict['payload']['payload_answer_frame']['diagnostics_ans_frame']['modbus_configurations'] = decoded_cfgs
         logging.info(json.dumps(_dict, indent=2))
