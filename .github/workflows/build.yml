@@ -22,6 +22,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
+          fetch-depth: 0 # pip clones this checkout by commit in the Git install test.
           submodules: recursive
           persist-credentials: false
 
@@ -77,6 +78,7 @@ jobs:
 
       - name: Test installation from the Git revision
         run: |
+          git config --local uploadpack.allowFilter true
           python -m pip install --no-cache-dir --no-deps --force-reinstall "git+file://${GITHUB_WORKSPACE}@${GITHUB_SHA}"
           python -I -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
 
