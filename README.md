@@ -2,7 +2,10 @@
 
 Python codec for the Wireless Modbus Bridge protocol.
 
-mbproto 2.0.0 uses the [wmb-proto 3.0.0 schema](https://github.com/cthings-co/wmb-proto/tree/3.0.0).
+This checkout pins [wmb-proto 3.0.1](https://github.com/cthings-co/wmb-proto/tree/3.0.1).
+The schema is unchanged from 3.0.0. The updated specification clarifies that
+v3 devices send periodic readings and sniffer captures as v3 without a request ID.
+
 The default constructor sends wire protocol v1, as used by WMB 3.7 with
 wmb-proto 1.0.0. Select v2 or v3 explicitly when the target supports it.
 
@@ -33,7 +36,8 @@ expected source, version, command and ID on data, exceptions and NACKs. Omitting
 which can be read from the encoded request.
 
 `create_network_reset()` rejects version 1. See
-[the schema protocol description](wmb-proto/PROTOCOL.md) for the wire contract.
+[the protocol specification](https://github.com/cthings-co/wmb-proto/blob/3.0.1/PROTOCOL.md)
+for the wire contract.
 
 The package build generates the four Python bindings from the pinned
 `wmb-proto` schemas. Wheels contain the bindings and can be installed without
