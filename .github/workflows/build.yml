@@ -115,14 +115,25 @@ jobs:
           shopt -s nullglob
           wheels=(dist/*.whl)
           sources=(dist/*.tar.gz)
-          [[ ${#wheels[@]} == 1 && ${#sources[@]} == 1 ]]
+          if [[ ${#wheels[@]} != 1 || ${#sources[@]} != 1 ]]; then
+            echo "::error::Expected one wheel and one source archive in dist/. Found ${#wheels[@]} wheels and ${#sources[@]} archives."
+            exit 1
+          fi
           version=$(python -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' pyproject.toml)
-          [[ "$GITHUB_REF_NAME" == "v$version" && "${wheels[0]}" == *-"$version"-*.whl && "${sources[0]}" == *-"$version".tar.gz ]]
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error file=pyproject.toml::Tag $GITHUB_REF_NAME does not match project.version $version. Expected v$version."
+            exit 1
+          fi
+          if [[ "${wheels[0]}" != *-"$version"-*.whl || "${sources[0]}" != *-"$version".tar.gz ]]; then
+            echo "::error::Expected version $version in both artifact names. Found ${wheels[0]} and ${sources[0]}."
+            exit 1
+          fi
           if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "IS_VERSION=true" >> "$GITHUB_ENV"
           elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+rc[0-9]+$ ]]; then
             echo "IS_VERSION=false" >> "$GITHUB_ENV"
           else
+            echo "::error file=pyproject.toml::Unsupported version $version. Use X.Y.Z or X.Y.ZrcN."
             exit 1
           fi
 

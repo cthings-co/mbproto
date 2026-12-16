@@ -57,6 +57,12 @@ Alternatively, `poetry install` generates the bindings when it installs the
 project. After editing a schema, run `poetry run ./scripts/compile_protos.sh`
 and `poetry run python -m unittest discover -s tests -v`.
 
+## 2.0.1 release notes
+
+- The source distribution now includes the corrected wmb-proto 3.0.1
+  specification. V3 periodic readings and sniffer captures use version 3
+  and omit the request ID. The generated bindings and codec are unchanged.
+
 ## 2.0.0 release notes
 
 - The codec uses the offline RTU frame generator in upstream PyModbus 3.16.3 or later in the 3.x series. It replaces the cthingsco-pymodbus dependency.
